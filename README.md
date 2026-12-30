@@ -28,7 +28,7 @@ ZIPを展開し、`Markdown-PDF`フォルダ内の`MarkdownPDF.exe`をダブル�
 Windows版の`MarkdownPDF.exe`はPythonのインストールなしで利用できます。  
 ソースコードから実行する場合は、次の環境が必要です。
 
-- Python 3.14.11（Windows x64、Tkinterを含む）
+- Python 3.14系（3.14.11推奨、Windows x64、Tkinterを含む）
 - [`requirements.txt`](requirements.txt)に記載のPythonパッケージ
 
 どちらの場合も、PDFの出力にはMicrosoft EdgeまたはGoogle Chromeを使用します。ブラウザはEXEに含まれていません。
@@ -43,7 +43,7 @@ Windows版はPyInstallerで作成した未署名の単一ファイルEXEです�
 
 ## セットアップ
 
-開発・テスト・Windows版のビルドには、[`.python-version`](.python-version)で指定したPython 3.14.11を使用します。プロジェクトのルートフォルダでPowerShellを開き、`python --version`の出力が`Python 3.14.11`であることを確認してから、仮想環境を作成します。
+開発・テスト・Windows版のビルドには、[`.python-version`](.python-version)で指定したPython 3.14.11を推奨します。プロジェクトのルートフォルダでPowerShellを開き、`python --version`で3.14系であることを確認してから、仮想環境を作成します。
 
 ```powershell
 python -m venv .venv
@@ -51,7 +51,7 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-[`Markdown-PDF.bat`](Markdown-PDF.bat)をダブルクリックしても起動できます。`.venv`がない場合はWindowsのPythonランチャー（`py -3`）で仮想環境を作成します。複数のPythonをインストールしている場合は、上記の手順で先に3.14.11の仮想環境を作成してください。
+[`Markdown-PDF.bat`](Markdown-PDF.bat)をダブルクリックしても起動できます。`.venv`がない場合はWindowsのPythonランチャー（`py -3`）で仮想環境を作成します。複数のPythonをインストールしている場合は、上記の手順で先に3.14系の仮想環境を作成してください。
 
 ## GUI
 
@@ -66,7 +66,7 @@ python .\src\md_to_pdf.py
 2. 「参照…」をクリックし、リンク順の場合は開始ファイル、それ以外の場合はフォルダを選択します。
 3. 「PDF に保存…」をクリックし、保存先とファイル名を指定します。
 
-変換が完了すると、画面下部に収録したファイル数、保存先、警告が表示されます。
+変換中は収録方法、入力欄、「参照…」「PDF に保存…」を操作できません。変換が完了すると、画面下部に収録したファイル数、保存先、警告が表示されます。変換に失敗した場合も、入力内容を修正して再試行できます。
 
 初期設定の「開始ファイルからリンクをたどる」を試すには、[`サンプル\01-案内.md`](サンプル/01-案内.md)を選択してください。開始ファイルのあるフォルダが自動的に入力フォルダになります。
 
@@ -168,13 +168,17 @@ python -m unittest discover -s tests -v
 
 ## Windows EXEのビルド
 
-Windows版のビルドにはPython 3.14.11（Windows x64、Tkinterを含む）を使用します。既存の仮想環境は`.\.venv\Scripts\python.exe --version`でバージョンを確認できます。プロジェクトのルートフォルダで次のコマンドを実行します。
+Windows版のビルドにはPython 3.14系（Windows x64、Tkinterを含む）を使用します。既存の仮想環境は`.\.venv\Scripts\python.exe --version`でバージョンを確認できます。プロジェクトのルートフォルダで次のコマンドを実行します。
 
 ```powershell
 .\scripts\build.bat
 ```
 
-[`scripts/build.bat`](scripts/build.bat)はプロジェクトの`.venv`を使用します。仮想環境がなければ`py -3`（`py`がない場合は`python`）で作成します。続いて[`requirements-build.txt`](requirements-build.txt)の依存パッケージをインストールし、PyInstallerを実行します。仮想環境を事前に有効にする必要はありません。
+[`scripts/build.bat`](scripts/build.bat)はプロジェクトの`.venv`を使用します。仮想環境がなければ`py -3`（`py`がない場合は`python`）で作成します。仮想環境を事前に有効にする必要はありません。
+
+Python 3.14系で、推奨版の3.14.11とパッチ番号だけが異なる場合は、警告を表示してビルドを続けます。3.14系以外の場合やTkinterを読み込めない場合は、依存パッケージのインストール前に停止します。既存の`.venv`は自動で作り直しません。
+
+確認後、[`requirements-build.txt`](requirements-build.txt)の依存パッケージをインストールし、PyInstallerを実行します。
 
 [`build-config/Markdown-PDF.spec`](build-config/Markdown-PDF.spec)の設定に従って、次のファイルが生成されます。
 
@@ -183,6 +187,8 @@ Windows版のビルドにはPython 3.14.11（Windows x64、Tkinterを含む）�
 標準の[`print.css`](src/assets/print.css)と[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。内蔵するファイルを変更した場合は再ビルドしてください。ファイルのプロパティに表示するバージョンと著作権は[`build-config/version_info.txt`](build-config/version_info.txt)で指定します。
 
 ## 配布用ZIPの作成
+
+配布前に、EXEのビルドに使用したPythonと同梱ライブラリのバージョンが [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) の記載と一致するか確認してください。ZIPの作成時には自動照合しません。
 
 EXEのビルド後に、プロジェクトのルートフォルダで次のコマンドを実行します。
 

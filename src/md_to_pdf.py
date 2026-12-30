@@ -372,13 +372,16 @@ def gui():
     status = tk.StringVar()
     executor = ThreadPoolExecutor(max_workers=1)
 
+    def set_converting(active):
+        state = ["disabled" if active else "!disabled"]
+        for control in (*options.winfo_children(), entry, browse_button, save_button):
+            control.state(state)
+
     def update_input():
         links = mode.get() == "links"
         source = start_file if links else folder
         input_label.configure(text="開始ファイル（Markdown）" if links else "Markdown のあるフォルダ")
         entry.configure(textvariable=source)
-        if save_button.instate(["disabled"]):
-            return
         if source.get():
             status.set("「PDF に保存」で保存先を選べます。")
         elif links:
@@ -402,7 +405,7 @@ def gui():
         if not task.done():
             window.after(100, finish, task, output)
             return
-        save_button.state(["!disabled"])
+        set_converting(False)
         try:
             count, warnings = task.result()
         except Exception as exc:
@@ -431,10 +434,10 @@ def gui():
                                               filetypes=[("PDF", "*.pdf")])
         if not output:
             return
-        save_button.state(["disabled"])
+        task = executor.submit(convert, root, Path(output), mode.get() == "flat", start)
+        set_converting(True)
         log.delete("1.0", "end")
         status.set("変換しています…")
-        task = executor.submit(convert, root, Path(output), mode.get() == "flat", start)
         window.after(100, finish, task, output)
 
     options = ttk.LabelFrame(frame, text="収録するファイル", padding=10)
@@ -448,7 +451,8 @@ def gui():
     input_label.grid(row=1, column=0, sticky="w")
     entry = ttk.Entry(frame, width=57)
     entry.grid(row=2, column=0, sticky="ew", pady=8)
-    ttk.Button(frame, text="参照…", command=browse).grid(row=2, column=1, padx=(10, 0))
+    browse_button = ttk.Button(frame, text="参照…", command=browse)
+    browse_button.grid(row=2, column=1, padx=(10, 0))
     save_button = ttk.Button(frame, text="PDF に保存…", command=save)
     save_button.grid(row=3, column=0, columnspan=2, sticky="e", pady=6)
     ttk.Label(frame, textvariable=status).grid(row=4, column=0, columnspan=2, sticky="w", pady=6)

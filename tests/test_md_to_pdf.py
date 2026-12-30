@@ -10,9 +10,59 @@ from pypdf import PdfReader
 from src.md_to_pdf import build_html, collect, convert, enable_windows_dpi, gui, track_window_dpi
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows のビルド")
+class BuildTests(unittest.TestCase):
+    def test_build_python_patch_version(self):
+        import platform
+        import shutil
+
+        checker = Path(__file__).resolve().parents[1] / "scripts/check_build_python.py"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            script = shutil.copyfile(checker, root / "scripts" / checker.name)
+            actual = platform.python_version()
+            major, minor, patch = sys.version_info[:3]
+            other = f"{major}.{minor}.{patch + 1}"
+            for recommended, args, warn in [
+                (actual, [], False), (other, ["--bootstrap"], False), (other, [], True),
+            ]:
+                with self.subTest(recommended=recommended, args=args):
+                    (root / ".python-version").write_text(recommended, encoding="utf-8")
+                    result = subprocess.run([sys.executable, "-I", str(script), *args],
+                                            capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(b"Warning:" in result.stderr, warn)
+                    if warn:
+                        self.assertIn(actual.encode(), result.stderr)
+                        self.assertIn(recommended.encode(), result.stderr)
+
+    def test_build_rejects_different_minor_version(self):
+        import shutil
+
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            for name in ("build.bat", "check_build_python.py"):
+                shutil.copyfile(scripts / name, root / "scripts" / name)
+            major, minor, patch = sys.version_info[:3]
+            required = f"{major}.{minor + 1}.0"
+            (root / ".python-version").write_text(required, encoding="utf-8")
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", ".venv"],
+                           cwd=root, check=True, timeout=30)
+            result = subprocess.run([str(root / "scripts/build.bat")], cwd=root,
+                                    capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"Expected Python {major}.{minor + 1}.x, found {major}.{minor}.{patch}".encode(),
+                          result.stderr)
+            self.assertNotIn(b"Installing build dependencies", result.stdout)
+
+
 @unittest.skipUnless(sys.platform == "win32", "Windows の操作画面")
 class GuiInputTests(unittest.TestCase):
     def test_browse_and_save(self):
+        from concurrent.futures import Future
         from unittest.mock import patch
         import tkinter as tk
         from tkinter import filedialog, messagebox
@@ -25,7 +75,7 @@ class GuiInputTests(unittest.TestCase):
             TemporaryDirectory() as tmp,
             patch.object(tk, "Tk", return_value=window),
             patch.object(window, "mainloop"),
-            patch.object(window, "after"),
+            patch.object(window, "after") as after,
             patch("concurrent.futures.ThreadPoolExecutor") as pool,
             patch.object(filedialog, "askopenfilename") as pick_file,
             patch.object(filedialog, "askdirectory") as pick_folder,
@@ -60,10 +110,38 @@ class GuiInputTests(unittest.TestCase):
             modes["links"].invoke()
             self.assertEqual(entry.get(), str(start))
             pick_pdf.return_value = str(root / "結果.pdf")
+            task = pool.return_value.submit.return_value = Future()
             save.invoke()
             pick_file.assert_called_once()
             self.assertEqual(pick_pdf.call_args.kwargs["initialdir"], root)
             pool.return_value.submit.assert_called_once_with(convert, root, root / "結果.pdf", False, start)
+
+            controls = (*modes.values(), entry, browse, save)
+            _, finish, *args = after.call_args.args
+            finish(*args)  # まだ変換中
+            self.assertTrue(all(w.instate(["disabled"]) for w in controls))
+            modes["flat"].invoke()
+            entry.delete(0, "end")
+            browse.invoke()
+            save.invoke()
+            self.assertEqual(entry.get(), str(start))
+            self.assertTrue(modes["links"].instate(["selected"]))
+            pick_file.assert_called_once()
+            pool.return_value.submit.assert_called_once()
+
+            task.set_result((1, []))
+            finish(*args)
+            self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
+
+            error.reset_mock()
+            task = pool.return_value.submit.return_value = Future()
+            save.invoke()
+            self.assertTrue(all(w.instate(["disabled"]) for w in controls))
+            task.set_exception(OSError("保存失敗"))
+            _, finish, *args = after.call_args.args
+            finish(*args)
+            error.assert_called_once_with("変換エラー", "保存失敗")
+            self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows の DPI 設定")
