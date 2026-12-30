@@ -43,6 +43,8 @@ Windows版はPyInstallerで作成した未署名の単一ファイルEXEです�
 
 警告が表示された場合は、ファイルの入手元を確認してください。入手元を信頼できない場合はEXEを実行しないでください。[ソースコード](src/md_to_pdf.py)を確認したうえで、[自分でEXEをビルド](#windows-exeのビルド)することもできます。
 
+Windows版 v1.0.0 の実行ファイル（`MarkdownPDF.exe`）の[検査結果をVirusTotalで確認できます](https://www.virustotal.com/gui/file/d99135192fa0b33b923974d28dd1ce9aad7381b86f9fb527fdbef97122a028c9/detection)。検査結果はファイルの安全性を保証するものではありません。
+
 ## セットアップ
 
 開発・テスト・Windows版のビルドには、[`.python-version`](.python-version)で指定したPython 3.14.11を推奨します。プロジェクトのルートフォルダでPowerShellを開き、`python --version`で3.14系であることを確認してから、仮想環境を作成します。
