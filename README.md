@@ -43,7 +43,7 @@ Windows版はPyInstallerで作成した未署名の単一ファイルEXEです�
 
 警告が表示された場合は、ファイルの入手元を確認してください。入手元を信頼できない場合はEXEを実行しないでください。[ソースコード](src/md_to_pdf.py)を確認したうえで、[自分でEXEをビルド](#windows-exeのビルド)することもできます。
 
-Windows版 v1.0.0 の実行ファイル（`MarkdownPDF.exe`）の[検査結果をVirusTotalで確認できます](https://www.virustotal.com/gui/file/d99135192fa0b33b923974d28dd1ce9aad7381b86f9fb527fdbef97122a028c9/detection)。検査結果はファイルの安全性を保証するものではありません。
+Windows版 v1.0.0 の実行ファイル（`MarkdownPDF.exe`）の[検査結果をVirusTotalで確認できます](https://www.virustotal.com/gui/file/147f698836beae59457026f7dfde82adab57f5a6dc81a14b8db0acadc5a8614e/detection)。検査結果はファイルの安全性を保証するものではありません。
 
 ## セットアップ
 
@@ -59,7 +59,8 @@ python -m pip install -r requirements.txt
 
 ## GUI
 
-Windows版は`MarkdownPDF.exe`をダブルクリックして起動します。  
+Windows版は`MarkdownPDF.exe`をダブルクリックして起動します。タイトルバーにアプリ名とバージョン（例：`Markdown-PDF v1.0.0`）が表示されます。
+
 ソースコードからは、仮想環境を有効にして次のコマンドで起動します。
 
 ```powershell
@@ -207,7 +208,9 @@ Python 3.14系で、推奨版の3.14.11とパッチ番号だけが異なる場�
 
 - `dist\MarkdownPDF.exe`（コンソールを表示しないWindows向けGUI版）
 
-標準の[`print.css`](src/assets/print.css)と[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。内蔵するファイルを変更した場合は再ビルドしてください。ファイルのプロパティに表示するバージョンと著作権は[`build-config/version_info.txt`](build-config/version_info.txt)で指定します。
+アプリのバージョンは[`src/assets/version.txt`](src/assets/version.txt)に `1.0.0` のように3つの整数で指定します。GUIのタイトルバーとEXEのファイルバージョン・製品バージョンに同じ値が使われます。著作権表示は[`build-config/Markdown-PDF.spec`](build-config/Markdown-PDF.spec)で設定します。
+
+バージョン情報、標準の[`print.css`](src/assets/print.css)、[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。変更した場合は再ビルドしてください。
 
 ## 配布用ZIPの作成
 
@@ -219,7 +222,7 @@ EXEのビルド後に、プロジェクトのルートフォルダで次のコ�
 .\scripts\package.bat
 ```
 
-[`scripts/package.bat`](scripts/package.bat) はビルド済みの `dist\MarkdownPDF.exe` から製品バージョンを読み取り、`dist\Markdown-PDF-v1.0.0-win64.zip` のような名前で保存します。同名のZIPは作成に成功した時点で置き換えます。EXEの再ビルドは行いません。
+[`scripts/package.bat`](scripts/package.bat) はビルド済みの `dist\MarkdownPDF.exe` から製品バージョンを読み取り、ZIPのファイル名（例：`dist\Markdown-PDF-v1.0.0-win64.zip`）と同梱の `Readme.txt` の先頭行に反映します。同名のZIPは作成に成功した時点で置き換えます。EXEの再ビルドは行いません。
 
 ZIPにはEXE、配布用の [`Readme.txt`](Readme.txt)、`LICENSE`、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) とそこから参照するライセンス原文、サンプルのMarkdownファイル2件と `変換例.pdf`、標準とGitHub風のCSSが入ります。
 

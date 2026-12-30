@@ -120,6 +120,10 @@ class GuiInputTests(unittest.TestCase):
             pick_folder.return_value = str(root)
             pick_pdf.return_value = ""
             gui()
+            version_file = Path(__file__).resolve().parents[1] / "src/assets/version.txt"
+            version = version_file.read_text(encoding="utf-8").strip()
+            self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+            self.assertEqual(window.title(), f"Markdown-PDF v{version}")
             frame = window.winfo_children()[0]
             options = frame.grid_slaves(row=0)[0]
             modes = {w.cget("value"): w for w in options.winfo_children()}

@@ -466,7 +466,8 @@ def gui():
     icon = ASSETS / "Markdown-PDF.ico"
     if sys.platform == "win32" and icon.is_file():
         window.iconbitmap(default=str(icon))
-    window.title("Markdown-PDF")
+    version = (ASSETS / "version.txt").read_text(encoding="utf-8").strip()
+    window.title(f"Markdown-PDF v{version}")
     frame = ttk.Frame(window, padding=18)
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(0, weight=1)
