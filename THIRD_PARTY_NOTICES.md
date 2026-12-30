@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Markdown-PDFのWindows版（`MarkdownPDF.exe` v1.0.0、x64）に含まれる第三者ソフトウェアの一覧です。バージョンは、配布用EXEとそのビルドに使用した環境で確認したものです。
+Markdown-PDFのWindows版（`MarkdownPDF.exe` v1.1.0、x64）に含まれる第三者ソフトウェアの一覧です。バージョンは、配布用EXEとそのビルドに使用した環境で確認したものです。
 
 Markdown-PDF本体には[MIT License](LICENSE)が適用されます。各コンポーネントの著作権表示、ライセンス条項、謝辞は、以下のリンクから[`licenses/`](licenses/)内の文書を参照してください。
 

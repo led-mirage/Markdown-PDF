@@ -477,6 +477,7 @@ def gui():
     file_labels = {"links": "開始ファイル", "single": "変換するファイル"}
     mode = tk.StringVar(value=load_last_mode())
     status = tk.StringVar()
+    saved_pdf = None
     executor = ThreadPoolExecutor(max_workers=1)
 
     def set_converting(active):
@@ -509,7 +510,24 @@ def gui():
             source.set(selected)
             update_input()
 
+    def open_pdf():
+        if saved_pdf is None:
+            return
+        if not saved_pdf.is_file():
+            open_button.state(["disabled"])
+            messagebox.showerror("PDF を開けません", f"保存したPDFが見つかりません。\n{saved_pdf}")
+            return
+        try:
+            if sys.platform == "win32":
+                os.startfile(saved_pdf)
+            else:
+                import subprocess
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(saved_pdf)])
+        except OSError as exc:
+            messagebox.showerror("PDF を開けません", f"{saved_pdf}\n\n{exc}")
+
     def finish(task, output, selection):
+        nonlocal saved_pdf
         if not task.done():
             window.after(100, finish, task, output, selection)
             return
@@ -520,6 +538,8 @@ def gui():
             status.set("PDF を保存できませんでした。")
             messagebox.showerror("変換エラー", str(exc))
             return
+        saved_pdf = output
+        open_button.state(["!disabled"])
         try:
             save_last_mode(selection)
         except OSError:
@@ -553,7 +573,9 @@ def gui():
                                               filetypes=[("PDF", "*.pdf")])
         if not output:
             return
-        task = executor.submit(convert, source, Path(output), selection == "flat", start)
+        output = Path(output)
+        task = executor.submit(convert, source, output, selection == "flat", start)
+        open_button.state(["disabled"])
         set_converting(True)
         log.delete("1.0", "end")
         status.set("変換しています…")
@@ -569,9 +591,11 @@ def gui():
     entry = ttk.Entry(frame, width=57)
     entry.grid(row=2, column=0, sticky="ew", pady=8)
     browse_button = ttk.Button(frame, text="参照…", command=browse)
-    browse_button.grid(row=2, column=1, padx=(10, 0))
+    browse_button.grid(row=2, column=1, sticky="ew", padx=(10, 0))
     save_button = ttk.Button(frame, text="PDF に保存…", command=save)
-    save_button.grid(row=3, column=0, columnspan=2, sticky="e", pady=6)
+    save_button.grid(row=3, column=0, sticky="e", pady=6)
+    open_button = ttk.Button(frame, text="PDF を開く", command=open_pdf, state="disabled")
+    open_button.grid(row=3, column=1, sticky="ew", padx=(10, 0), pady=6)
     ttk.Label(frame, textvariable=status).grid(row=4, column=0, columnspan=2, sticky="w", pady=6)
     log = ScrolledText(frame, height=7, width=62, wrap="char", font="TkTextFont")
     log.grid(row=5, column=0, columnspan=2, sticky="nsew")
