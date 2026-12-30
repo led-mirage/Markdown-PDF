@@ -57,6 +57,8 @@ def package():
         with ZipFile(temp, "w", compression=ZIP_DEFLATED) as archive:
             archive.write(EXE, "Markdown-PDF/MarkdownPDF.exe")
             archive.writestr("Markdown-PDF/Readme.txt", readme_bytes)
+            for css in ("print.css", "github.css"):
+                archive.write(ROOT / "src" / "assets" / css, f"Markdown-PDF/css/{css}")
             for name in files:
                 archive.write(ROOT / name, f"Markdown-PDF/{name}")
         temp.replace(output)

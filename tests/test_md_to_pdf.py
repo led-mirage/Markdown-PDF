@@ -151,6 +151,31 @@ class MarkdownPdfTests(unittest.TestCase):
         self.assertNotIn("example.org", html)
         self.assertEqual(len(chapters[0].warnings), 1)
 
+    def test_exe_print_css(self):
+        from unittest.mock import patch
+
+        exe = self.root / "app" / "MarkdownPDF.exe"
+        exe.parent.mkdir()
+        self.write("print.css", "/* 入力フォルダ */")
+        standard = build_html(self.root, [])
+        self.assertNotIn("入力フォルダ", standard)
+        with patch.object(sys, "executable", str(exe)), patch.object(sys, "frozen", True, create=True):
+            self.assertEqual(build_html(self.root, []), standard)
+            css = self.write("app/print.css", "body { color: red; }")
+            self.assertIn("<style>body { color: red; }</style>", build_html(self.root, []))
+            css.write_text("/* </STYLE> */ body { color: blue; }", encoding="utf-8")
+            html = build_html(self.root, [])
+            self.assertIn("color: blue", html)
+            self.assertEqual(html.lower().count("</style>"), 1)
+            css.write_bytes(b"\xff")
+            with self.assertRaisesRegex(ValueError, "UTF-8"):
+                build_html(self.root, [])
+            css.unlink()
+            self.assertEqual(build_html(self.root, []), standard)
+            self.write("app/print.css", "/* EXE専用 */")
+        with patch.object(sys, "executable", str(exe)):
+            self.assertEqual(build_html(self.root, []), standard)
+
     def test_empty_and_invalid_output(self):
         with self.assertRaises(ValueError):
             collect(self.root)

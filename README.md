@@ -140,9 +140,19 @@ GUIの初期設定はリンク順、CLIの初期設定はサブフォルダを�
 
 ## PDFのデザイン
 
-見出し、本文、表、コードブロック、目次のデザインは[`src/assets/print.css`](src/assets/print.css)で設定します。ソースコードから実行する場合は、CSSを編集して再度変換すると変更を確認できます。
+### Windows版でカスタムCSSを使う
 
-GitHubのREADME風のデザインを試す場合は、元の`print.css`をバックアップしてから、[`github.css`](src/assets/github.css)の内容で置き換えてください。仕上がりは[GitHub風のサンプルPDF](サンプル/GitHub風.pdf)で確認できます。
+ZIPを展開した直後は、EXE内蔵の標準デザインを使用します。変更するには、次の手順でCSSを用意します。
+
+1. 標準デザインを編集する場合は `css\print.css`、GitHub風にする場合は `css\github.css` をコピーします。
+2. `MarkdownPDF.exe` と同じフォルダに貼り付け、ファイル名を `print.css` にします。自作のCSSもUTF-8で保存して使えます。
+3. もう一度PDFを作成します。CSSは変換のたびに読み込むため、アプリの再起動や再ビルドは不要です。
+
+外部の `print.css` は内蔵CSS全体を置き換えます。標準デザインに戻すには、EXEと同じフォルダの `print.css` を別名にするか、別の場所に移動してください。仕上がりは[標準のサンプルPDF](サンプル/変換例.pdf)と[GitHub風のサンプルPDF](サンプル/GitHub風.pdf)で確認できます。
+
+### ソースコードから実行する場合
+
+[`src/assets/print.css`](src/assets/print.css) を編集して再度変換します。GitHub風にする場合は、元のファイルをバックアップしてから [`github.css`](src/assets/github.css) の内容で置き換えてください。
 
 ## テスト
 
@@ -167,7 +177,7 @@ Windows版のビルドにはPython 3.14.11（Windows x64、Tkinterを含む）�
 
 - `dist\MarkdownPDF.exe`（コンソールを表示しないWindows向けGUI版）
 
-[`print.css`](src/assets/print.css)と[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。変更をEXEに反映するには再ビルドしてください。ファイルのプロパティに表示するバージョンと著作権は[`build-config/version_info.txt`](build-config/version_info.txt)で指定します。
+標準の[`print.css`](src/assets/print.css)と[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。内蔵するファイルを変更した場合は再ビルドしてください。ファイルのプロパティに表示するバージョンと著作権は[`build-config/version_info.txt`](build-config/version_info.txt)で指定します。
 
 ## 配布用ZIPの作成
 
@@ -179,7 +189,7 @@ EXEのビルド後に、プロジェクトのルートフォルダで次のコ�
 
 [`scripts/package.bat`](scripts/package.bat) はビルド済みの `dist\MarkdownPDF.exe` から製品バージョンを読み取り、`dist\Markdown-PDF-v1.0.0-win64.zip` のような名前で保存します。同名のZIPは作成に成功した時点で置き換えます。EXEの再ビルドは行いません。
 
-ZIPにはEXE、配布用の [`Readme.txt`](Readme.txt)、`LICENSE`、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) とそこから参照するライセンス原文、サンプルのMarkdownファイル2件と `変換例.pdf` が入ります。
+ZIPにはEXE、配布用の [`Readme.txt`](Readme.txt)、`LICENSE`、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) とそこから参照するライセンス原文、サンプルのMarkdownファイル2件と `変換例.pdf`、標準とGitHub風のCSSが入ります。
 
 ## ライセンス
 

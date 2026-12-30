@@ -1,4 +1,8 @@
-"""複数の Markdown を相互リンク付きの PDF にまとめる。"""
+# Makrdown-PDF
+#
+# Copyright (c) 2026 led-mirage
+# このソースコードは MITライセンス の下でライセンスされています。
+# ライセンスの詳細については、このプロジェクトのLICENSEファイルを参照してください。
 
 import argparse
 import base64
@@ -179,8 +183,23 @@ def collect(root: Path, flat=False, start: Path | None = None) -> list[Chapter]:
     return list(ordered.values())
 
 
+def read_print_css() -> str:
+    if getattr(sys, "frozen", False):
+        custom = Path(sys.executable).with_name("print.css")
+        try:
+            return custom.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            pass  # 外部CSSを置いていない場合だけ内蔵版を使う。
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"CSSをUTF-8で保存してください。\n{custom}") from exc
+        except OSError as exc:
+            raise OSError(f"CSSを読み込めません。\n{custom}\n{exc}") from exc
+    return (ASSETS / "print.css").read_text(encoding="utf-8-sig")
+
+
 def build_html(root: Path, chapters: list[Chapter]) -> str:
-    css = (ASSETS / "print.css").read_text(encoding="utf-8")
+    # CSSのコメントや文字列に含まれる終了タグでstyle要素を閉じないようにする。
+    css = re.sub(r"</(?=style)", lambda _: r"<\/", read_print_css(), flags=re.IGNORECASE)
     title = escape(root.name or "Markdown")
     parts = [f'<!doctype html><html lang="ja"><meta charset="utf-8"><title>{title}</title>',
              f'<style>{css}</style><body><nav id="toc"><div class="label">CONTENTS</div>',
