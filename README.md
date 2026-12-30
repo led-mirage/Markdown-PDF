@@ -4,7 +4,7 @@ Markdown-PDFは、MarkdownファイルをPDFに変換するWindowsアプリケ�
 
 Tkinter製のGUIとCLIの両方を利用できます。ファイル間のリンクや見出しへのリンクは、変換後もPDF内でたどれます。
 
-[**Windows版 v1.0.0 をダウンロード（x64・ZIP）**](https://github.com/led-mirage/Markdown-PDF/releases/download/v1.0.0/Markdown-PDF-v1.0.0-win64.zip)
+[**Windows版 v1.1.0 をダウンロード（x64・ZIP）**](https://github.com/led-mirage/Markdown-PDF/releases/download/v1.1.0/Markdown-PDF-v1.1.0-win64.zip)
 
 ZIPを展開し、`Markdown-PDF`フォルダ内の`MarkdownPDF.exe`をダブルクリックして起動します。PDFの出力にはMicrosoft EdgeまたはGoogle Chromeが必要です。
 
