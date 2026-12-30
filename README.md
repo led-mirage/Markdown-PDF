@@ -1,0 +1,187 @@
+# <img src="src/assets/Markdown-PDF.png" width="36" alt=""> Markdown-PDF
+
+Markdown-PDFは、複数のMarkdownファイルを目次付きのPDFにまとめるWindowsアプリケーションです。  
+Tkinter製のGUIとCLIの両方を利用できます。ファイル間のリンクや見出しへのリンクは、変換後もPDF内でたどれます。
+
+[**Download v1.0.0 for Windows (x64)**](dist/MarkdownPDF.exe)  
+Windows版は単体で起動できるGUI用のEXEです。PDFの出力にはMicrosoft EdgeまたはGoogle Chromeが必要です。
+
+![Markdown-PDF GUI](docs/images/markdown-pdf-gui.png)
+
+[変換例のPDF](サンプル/変換例.pdf)では、目次から「散歩のしおり」を開き、「途中の休憩場所にジャンプ」をクリックすると、別のファイルにある「休憩場所」の見出しへ移動できます。
+
+## 主な機能
+
+- 複数のMarkdownファイルを1つのA4サイズのPDFに結合
+- 開始ファイルからリンクをたどり、重複を除いて収録
+- フォルダ直下のみ、またはサブフォルダを含む一括変換
+- クリックできる目次、PDFのしおり、ページ番号の自動生成
+- ファイルごとの改ページと「目次へ戻る」リンクの追加
+- ファイル間のリンク、見出しへのリンク、外部リンクの維持
+- 表、引用、コードブロック、ローカル画像の出力
+- リンク先や画像が見つからない場合の警告表示
+- Windowsのディスプレイごとの拡大率に対応
+
+## 動作要件
+
+Windows版の`MarkdownPDF.exe`はPythonのインストールなしで利用できます。  
+ソースコードから実行する場合は、次の環境が必要です。
+
+- Python 3.14.11（Windows x64、Tkinterを含む）
+- [`requirements.txt`](requirements.txt)に記載のPythonパッケージ
+
+どちらの場合も、PDFの出力にはMicrosoft EdgeまたはGoogle Chromeを使用します。ブラウザはEXEに含まれていません。
+
+入力ファイルはUTF-8で保存した`.md`または`.markdown`に対応しています。BOM付きのUTF-8も読み込めます。
+
+## セキュリティソフトによる警告について
+
+Windows版はPyInstallerで作成した未署名の単一ファイルEXEです。ダウンロードしたEXEの起動時に、[Microsoft Defender SmartScreen](https://learn.microsoft.com/ja-jp/windows/apps/package-and-deploy/smartscreen-reputation)が警告を表示する場合があります。
+
+警告が表示された場合は、ファイルの入手元を確認してください。入手元を信頼できない場合はEXEを実行しないでください。[ソースコード](src/md_to_pdf.py)を確認したうえで、[自分でEXEをビルド](#windows-exeのビルド)することもできます。
+
+## セットアップ
+
+開発・テスト・Windows版のビルドには、[`.python-version`](.python-version)で指定したPython 3.14.11を使用します。プロジェクトのルートフォルダでPowerShellを開き、`python --version`の出力が`Python 3.14.11`であることを確認してから、仮想環境を作成します。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+[`Markdown-PDF.bat`](Markdown-PDF.bat)をダブルクリックしても起動できます。`.venv`がない場合はWindowsのPythonランチャー（`py -3`）で仮想環境を作成します。複数のPythonをインストールしている場合は、上記の手順で先に3.14.11の仮想環境を作成してください。
+
+## GUI
+
+Windows版は`MarkdownPDF.exe`をダブルクリックして起動します。  
+ソースコードからは、仮想環境を有効にして次のコマンドで起動します。
+
+```powershell
+python .\src\md_to_pdf.py
+```
+
+1. 「収録するファイル」で収録方法を選択します。
+2. 「参照…」をクリックし、リンク順の場合は開始ファイル、それ以外の場合はフォルダを選択します。
+3. 「PDF に保存…」をクリックし、保存先とファイル名を指定します。
+
+変換が完了すると、画面下部に収録したファイル数、保存先、警告が表示されます。
+
+初期設定の「開始ファイルからリンクをたどる」を試すには、[`サンプル\01-案内.md`](サンプル/01-案内.md)を選択してください。開始ファイルのあるフォルダが自動的に入力フォルダになります。
+
+## CLI
+
+仮想環境を有効にして、入力フォルダを指定します。
+
+```powershell
+python .\src\md_to_pdf.py ".\サンプル"
+```
+
+入力フォルダだけを指定すると、サブフォルダも含めてすべてのMarkdownファイルを収録します。出力先を省略した場合は、入力フォルダ内に「フォルダ名.pdf」を作成します。上の例では`サンプル\サンプル.pdf`が生成されます。
+
+**同名のPDFがある場合、CLIでは確認なしで上書きします。**
+
+出力先や収録方法を指定する場合は、次のように実行します。
+
+```powershell
+python .\src\md_to_pdf.py ".\サンプル" -o ".\まとめ.pdf"
+python .\src\md_to_pdf.py ".\サンプル" --flat -o ".\直下のみ.pdf"
+python .\src\md_to_pdf.py ".\サンプル" --start "01-案内.md" -o ".\リンク順.pdf"
+```
+
+`--start`の相対パスは入力フォルダを基準にします。`--flat`と`--start`は同時に指定できません。
+
+上の例で`--flat`を指定すると、サブフォルダにある`コース\02-川沿い.md`は収録されません。そのファイルへのリンクは警告に表示されます。
+
+バッチファイルにも同じ引数を渡せます。
+
+```powershell
+.\Markdown-PDF.bat ".\サンプル" --start "01-案内.md" -o ".\リンク順.pdf"
+```
+
+利用可能なオプションは次のコマンドで確認できます。
+
+```powershell
+python .\src\md_to_pdf.py --help
+```
+
+## 収録方法
+
+| GUI表示 | CLIオプション | 収録範囲 | 並び順 |
+|---|---|---|---|
+| サブフォルダも含めてすべて | 指定なし | 入力フォルダとその配下 | 相対パス順 |
+| フォルダ直下のみ | `--flat` | 入力フォルダの直下 | ファイル名順 |
+| 開始ファイルからリンクをたどる | `--start ファイル名` | 開始ファイルと、そこからリンクで到達できるファイル | リンクの登場順 |
+
+GUIの初期設定はリンク順、CLIの初期設定はサブフォルダを含むパス順です。パス順とファイル名順では、`2.md`が`10.md`より先に並びます。
+
+リンク順では、リンク先のファイルにあるリンクを先にたどります。たとえば、AからB、Cの順にリンクし、BからDにリンクしている場合、収録順はA → B → D → Cです。DからAに戻るリンクがあっても、Aは一度だけ収録されます。
+
+名前がドットで始まるファイルやフォルダ、`node_modules`、シンボリックリンク、ジャンクションは対象外です。
+
+## リンクと画像
+
+通常のMarkdown記法でファイルや見出しを指定します。
+
+```markdown
+[コースの全体を見る](コース/02-川沿い.md)
+[途中の休憩場所にジャンプ](コース/02-川沿い.md#休憩場所)
+[持ち物を確認する](#持ち物)
+[参考資料](参考%20資料.md)
+![地図](画像/地図.png)
+```
+
+- 見出しは、見出しの文字列や、英字を小文字にして記号を取り除き、空白をハイフンに置き換えた名前で指定できます。同名の見出しが複数ある場合は、2つ目に`-1`、3つ目に`-2`を付けます。
+- 見出しが見つからない場合は、該当ファイルの先頭にリンクします。ファイルが存在しない場合や収録範囲外の場合は、リンクの表示名だけを残します。
+- HTTP、HTTPS、メールのリンクは外部リンクとして残ります。
+- 入力フォルダ内のPNG、JPEG、GIF、WebP、BMP、SVG画像を埋め込めます。外部画像は取得しません。
+- HTMLタグやWikiリンクはテキストとして扱います。
+
+## PDFのデザイン
+
+見出し、本文、表、コードブロック、目次のデザインは[`src/assets/print.css`](src/assets/print.css)で設定します。ソースコードから実行する場合は、CSSを編集して再度変換すると変更を確認できます。
+
+GitHubのREADME風のデザインを試す場合は、元の`print.css`をバックアップしてから、[`github.css`](src/assets/github.css)の内容で置き換えてください。仕上がりは[GitHub風のサンプルPDF](サンプル/GitHub風.pdf)で確認できます。
+
+## テスト
+
+テスト用の依存パッケージをインストールし、次のコマンドで実行します。
+
+```powershell
+python -m pip install "pypdf>=6,<7"
+python -m unittest discover -s tests -v
+```
+
+## Windows EXEのビルド
+
+Windows版のビルドにはPython 3.14.11（Windows x64、Tkinterを含む）を使用します。既存の仮想環境は`.\.venv\Scripts\python.exe --version`でバージョンを確認できます。プロジェクトのルートフォルダで次のコマンドを実行します。
+
+```powershell
+.\scripts\build.bat
+```
+
+[`scripts/build.bat`](scripts/build.bat)はプロジェクトの`.venv`を使用します。仮想環境がなければ`py -3`（`py`がない場合は`python`）で作成します。続いて[`requirements-build.txt`](requirements-build.txt)の依存パッケージをインストールし、PyInstallerを実行します。仮想環境を事前に有効にする必要はありません。
+
+[`build-config/Markdown-PDF.spec`](build-config/Markdown-PDF.spec)の設定に従って、次のファイルが生成されます。
+
+- `dist\MarkdownPDF.exe`（コンソールを表示しないWindows向けGUI版）
+
+[`print.css`](src/assets/print.css)と[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。変更をEXEに反映するには再ビルドしてください。ファイルのプロパティに表示するバージョンと著作権は[`build-config/version_info.txt`](build-config/version_info.txt)で指定します。
+
+## ライセンス
+
+Markdown-PDFは[MIT License](LICENSE)で公開されています。
+
+Copyright (c) 2026 led-mirage
+
+Windows EXEに含まれる第三者ソフトウェアについては、[Third-Party Notices](THIRD_PARTY_NOTICES.md)と[`licenses`](licenses/)を参照してください。
+
+## バージョン履歴
+
+### v1.0.0
+
+- 複数のMarkdownファイルを目次付きのPDFにまとめる機能を実装
+- フォルダ単位の一括変換と、開始ファイルからリンクをたどる変換に対応
+- ファイル間のリンクと見出しへのリンクをPDF内のリンクに変換
+- Tkinter製のGUIとCLIを追加
+- PyInstallerによるWindows向け単一ファイルEXEのビルドに対応

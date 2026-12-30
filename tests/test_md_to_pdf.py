@@ -1,0 +1,188 @@
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from pypdf import PdfReader
+
+from src.md_to_pdf import build_html, collect, convert, enable_windows_dpi, gui, track_window_dpi
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows の操作画面")
+class GuiInputTests(unittest.TestCase):
+    def test_browse_and_save(self):
+        from unittest.mock import patch
+        import tkinter as tk
+        from tkinter import filedialog, messagebox
+
+        enable_windows_dpi()
+        window = tk.Tk()
+        window.withdraw()
+        self.addCleanup(window.destroy)
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(tk, "Tk", return_value=window),
+            patch.object(window, "mainloop"),
+            patch.object(window, "after"),
+            patch("concurrent.futures.ThreadPoolExecutor") as pool,
+            patch.object(filedialog, "askopenfilename") as pick_file,
+            patch.object(filedialog, "askdirectory") as pick_folder,
+            patch.object(filedialog, "asksaveasfilename") as pick_pdf,
+            patch.object(messagebox, "showerror") as error,
+        ):
+            root = Path(tmp).resolve()
+            start = root / "目次.md"
+            start.write_text("# 目次", encoding="utf-8")
+            pick_file.return_value = str(start)
+            pick_folder.return_value = str(root)
+            pick_pdf.return_value = ""
+            gui()
+            frame = window.winfo_children()[0]
+            options = frame.grid_slaves(row=0)[0]
+            modes = {w.cget("value"): w for w in options.winfo_children()}
+            entry = frame.grid_slaves(row=2, column=0)[0]
+            browse = frame.grid_slaves(row=2, column=1)[0]
+            save = frame.grid_slaves(row=3)[0]
+            save.invoke()
+            error.assert_called_once()
+            pick_pdf.assert_not_called()
+            browse.invoke()
+            self.assertEqual(entry.get(), str(start))
+            pick_folder.assert_not_called()
+            for mode in ("all", "flat"):
+                modes[mode].invoke()
+                browse.invoke()
+                self.assertEqual(entry.get(), str(root))
+                save.invoke()
+            self.assertEqual(pick_folder.call_count, 2)
+            modes["links"].invoke()
+            self.assertEqual(entry.get(), str(start))
+            pick_pdf.return_value = str(root / "結果.pdf")
+            save.invoke()
+            pick_file.assert_called_once()
+            self.assertEqual(pick_pdf.call_args.kwargs["initialdir"], root)
+            pool.return_value.submit.assert_called_once_with(convert, root, root / "結果.pdf", False, start)
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows の DPI 設定")
+class WindowsDpiTests(unittest.TestCase):
+    def test_window_scaling(self):
+        import ctypes
+        from unittest.mock import patch
+
+        user32 = ctypes.windll.user32
+        if not hasattr(user32, "SetProcessDpiAwarenessContext"):
+            self.skipTest("モニターごとの DPI 設定に非対応")
+        enable_windows_dpi()
+        import tkinter as tk
+        from tkinter import font, ttk
+
+        window = tk.Tk()
+        window.withdraw()
+        self.addCleanup(window.destroy)
+        track_window_dpi(window)
+        hwnd = ctypes.c_void_p(window.winfo_id())
+        context = user32.GetWindowDpiAwarenessContext(hwnd)
+        self.assertTrue(user32.AreDpiAwarenessContextsEqual(context, ctypes.c_void_p(-4)))
+        self.assertAlmostEqual(window.winfo_fpixels("1i"), user32.GetDpiForWindow(hwnd), delta=1)
+        button = ttk.Button(window, text="PDF に保存…")
+        button.pack()
+        sizes = []
+        for dpi in (96, 120, 144, 192, 96):
+            with patch.object(user32, "GetDpiForWindow", return_value=dpi):
+                window.event_generate("<Configure>")
+                window.update_idletasks()
+                self.assertAlmostEqual(window.winfo_fpixels("1i"), dpi, delta=1)
+                sizes.append((button.winfo_reqwidth(), font.nametofont("TkTextFont").metrics("linespace")))
+        for widths_or_heights in zip(*sizes):
+            self.assertEqual(widths_or_heights[0], widths_or_heights[-1])
+            self.assertEqual(list(widths_or_heights[:-1]), sorted(set(widths_or_heights)))
+
+
+class MarkdownPdfTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+
+    def write(self, name, body):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8-sig")
+        return path
+
+    def test_order_and_scope(self):
+        self.write("10.MD", "Ten")
+        self.write("2.md", "Two")
+        self.write("sub/a.markdown", "Sub")
+        self.write(".venv/skip.md", "Skip")
+        self.assertEqual([c.title for c in collect(self.root)], ["2", "10", "a"])
+        self.assertEqual([c.title for c in collect(self.root, flat=True)], ["2", "10"])
+
+    def test_links_and_cycles(self):
+        start = self.write("index.md", "[B](b.md) [A](a.md) [B](b.md)")
+        self.write("b.md", "[Index](index.md) [C](sub/c.md)")
+        self.write("sub/c.md", "[B](../b.md)")
+        self.write("a.md", "A")
+        (self.root / "unused.md").write_bytes(b"\xff")
+        chapters = collect(self.root, start=start)
+        self.assertEqual([c.title for c in chapters], ["index", "b", "c", "a"])
+        self.assertFalse(any(c.warnings for c in chapters))
+
+    def test_heading_links_and_warnings(self):
+        self.write("文 書.md", "# 文書\n## A B\n## A B\n\n[再掲](#a-b-1)")
+        self.write("案内.md", "[本文](文%20書.md#A%20B) [不明](文%20書.md#不明) "
+                            "[対象外](../other.md) \x60[例](missing.md)\x60")
+        chapters = collect(self.root)
+        doc = next(c for c in chapters if c.title == "文書")
+        index = next(c for c in chapters if c.title == "案内")
+        html = build_html(self.root, chapters)
+        self.assertIn(f'href="#{doc.anchor}-h2"', html)
+        self.assertIn(f'href="#{doc.anchor}-h3"', html)
+        self.assertEqual(len(index.warnings), 2)
+        self.assertFalse(doc.warnings)
+
+    def test_images(self):
+        self.write("a.md", "![図](img/図.svg) ![外部](https://example.org/test.png)")
+        self.write("img/図.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        chapters = collect(self.root)
+        html = build_html(self.root, chapters)
+        self.assertIn("data:image/svg+xml;base64,", html)
+        self.assertNotIn("example.org", html)
+        self.assertEqual(len(chapters[0].warnings), 1)
+
+    def test_empty_and_invalid_output(self):
+        with self.assertRaises(ValueError):
+            collect(self.root)
+        path = self.write("test.md", "Original")
+        with self.assertRaises(ValueError):
+            convert(self.root, path)
+        self.assertEqual(path.read_text(encoding="utf-8-sig"), "Original")
+
+    def test_pdf_destinations(self):
+        self.write("1.md", "# 案内\n\n[次へ](sub/2.md#詳細) [外部](https://example.org/)")
+        self.write("sub/2.md", "# 内容\n\n## 詳細\n\n[戻る](../1.md)")
+        output = self.root / "結果.pdf"
+        self.assertEqual(convert(self.root, output), (2, []))
+        pdf = PdfReader(output)
+        self.assertEqual(len(pdf.pages), 3)
+        self.assertTrue(pdf.outline)
+        targets = []
+        external = []
+        for page in pdf.pages:
+            destinations = []
+            for ref in page.get("/Annots", []):
+                link = ref.get_object()
+                if "/Dest" in link:
+                    dest = pdf.named_destinations[link["/Dest"]]
+                    destinations.append(pdf.get_destination_page_number(dest))
+                elif "/A" in link:
+                    external.append(link["/A"]["/URI"])
+            targets.append(sorted(destinations))
+        self.assertEqual(targets, [[1, 2], [0, 2], [0, 1]])
+        self.assertEqual(external, ["https://example.org/"])
+        self.assertIn("/doc1-h2", pdf.named_destinations)
+
+
+if __name__ == "__main__":
+    unittest.main()

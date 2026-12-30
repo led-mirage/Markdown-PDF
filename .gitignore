@@ -1,0 +1,26 @@
+# Python
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# PyInstaller
+/build/
+/dist/
+
+# Generated PDFs, except the examples linked from README.md
+*.pdf
+!/サンプル/変換例.pdf
+!/サンプル/GitHub風.pdf
+
+# Local settings and temporary files
+/.vscode/
+/.idea/
+.env
+.env.local
+*.tmp
+Thumbs.db
+Desktop.ini
+.DS_Store
