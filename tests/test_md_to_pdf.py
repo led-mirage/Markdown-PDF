@@ -112,6 +112,7 @@ class GuiInputTests(unittest.TestCase):
             patch.object(filedialog, "askdirectory") as pick_folder,
             patch.object(filedialog, "asksaveasfilename") as pick_pdf,
             patch.object(messagebox, "showerror") as error,
+            patch.object(os, "startfile") as startfile,
         ):
             root = Path(tmp).resolve()
             start = root / "目次.md"
@@ -129,7 +130,9 @@ class GuiInputTests(unittest.TestCase):
             modes = {w.cget("value"): w for w in options.winfo_children()}
             entry = frame.grid_slaves(row=2, column=0)[0]
             browse = frame.grid_slaves(row=2, column=1)[0]
-            save = frame.grid_slaves(row=3)[0]
+            save = frame.grid_slaves(row=3, column=0)[0]
+            open_pdf = frame.grid_slaves(row=3, column=1)[0]
+            self.assertTrue(open_pdf.instate(["disabled"]))
             save.invoke()
             error.assert_called_once()
             pick_pdf.assert_not_called()
@@ -156,6 +159,7 @@ class GuiInputTests(unittest.TestCase):
             _, finish, *args = after.call_args.args
             finish(*args)  # まだ変換中
             self.assertTrue(all(w.instate(["disabled"]) for w in controls))
+            self.assertTrue(open_pdf.instate(["disabled"]))
             modes["flat"].invoke()
             entry.delete(0, "end")
             browse.invoke()
@@ -165,22 +169,36 @@ class GuiInputTests(unittest.TestCase):
             pick_file.assert_called_once()
             pool.return_value.submit.assert_called_once()
 
+            (root / "結果.pdf").touch()
             task.set_result((1, []))
             finish(*args)
             self.assertEqual(last_mode_file().read_text(encoding="utf-8"), "links")
             self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
+            self.assertTrue(open_pdf.instate(["!disabled"]))
+            startfile.assert_not_called()
+            open_pdf.invoke()
+            startfile.assert_called_once_with(root / "結果.pdf")
+            startfile.reset_mock()
+            pick_pdf.return_value = ""
+            save.invoke()
+            self.assertTrue(open_pdf.instate(["!disabled"]))
 
             error.reset_mock()
             modes["flat"].invoke()
+            pick_pdf.return_value = str(root / "確認用 ①.pdf")
             task = pool.return_value.submit.return_value = Future()
             save.invoke()
             self.assertTrue(all(w.instate(["disabled"]) for w in controls))
+            self.assertTrue(open_pdf.instate(["disabled"]))
             task.set_exception(OSError("保存失敗"))
             _, finish, *args = after.call_args.args
             finish(*args)
             error.assert_called_once_with("変換エラー", "保存失敗")
             self.assertEqual(load_last_mode(), "links")
             self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
+            self.assertTrue(open_pdf.instate(["disabled"]))
+            open_pdf.invoke()
+            startfile.assert_not_called()
 
             modes["single"].invoke()
             self.assertEqual(entry.get(), str(start))
@@ -190,11 +208,29 @@ class GuiInputTests(unittest.TestCase):
             save.invoke()
             self.assertEqual(pick_pdf.call_args.kwargs["initialdir"], root)
             self.assertEqual(pick_pdf.call_args.kwargs["initialfile"], "目次.pdf")
-            pool.return_value.submit.assert_called_with(convert, start, root / "結果.pdf", False, None)
+            output = root / "確認用 ①.pdf"
+            pool.return_value.submit.assert_called_with(convert, start, output, False, None)
+            output.touch()
             task.set_result((1, ["画像なし"]))
             _, finish, *args = after.call_args.args
             finish(*args)
             self.assertEqual(last_mode_file().read_text(encoding="utf-8"), "single")
+            error.reset_mock()
+            startfile.side_effect = OSError("起動失敗")
+            open_pdf.invoke()
+            error.assert_called_once()
+            self.assertIn("起動失敗", error.call_args.args[1])
+            startfile.side_effect = None
+            startfile.reset_mock()
+            open_pdf.invoke()
+            startfile.assert_called_once_with(output)
+            error.reset_mock()
+            output.unlink()
+            open_pdf.invoke()
+            error.assert_called_once()
+            self.assertIn("見つかりません", error.call_args.args[1])
+            self.assertTrue(open_pdf.instate(["disabled"]))
+            startfile.assert_called_once_with(output)
 
             error.reset_mock()
             modes["flat"].invoke()
