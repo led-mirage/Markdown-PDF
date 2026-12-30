@@ -120,6 +120,18 @@ class MarkdownPdfTests(unittest.TestCase):
         self.assertEqual([c.title for c in collect(self.root)], ["2", "10", "a"])
         self.assertEqual([c.title for c in collect(self.root, flat=True)], ["2", "10"])
 
+    def test_natural_order_with_unicode_digits(self):
+        names = ["1²2.md", "２.md", "１０.md", "2026①01.md"]
+        for name in reversed(names):
+            self.write(name, "# 本文")
+        self.assertEqual([c.path.name for c in collect(self.root)], names)
+
+    def test_link_order_with_unlinked_circled_digit(self):
+        start = self.write("index.md", "[本文](body.md)")
+        body = self.write("body.md", "# 本文")
+        self.write("2026①01.md", "# 対象外")
+        self.assertEqual([c.path for c in collect(self.root, start=start)], [start, body])
+
     def test_folder_read_error_preserves_output(self):
         from unittest.mock import patch
 

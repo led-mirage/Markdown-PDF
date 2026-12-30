@@ -29,7 +29,7 @@ IMAGE_TYPES = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif",
 
 
 def natural_key(path: Path):
-    return [int(s) if s.isdigit() else s for s in re.split(r"(\d+)", path.as_posix().casefold())]
+    return [int(s) if s.isdecimal() else s for s in re.split(r"(\d+)", path.as_posix().casefold())]
 
 
 def slug(text: str) -> str:
