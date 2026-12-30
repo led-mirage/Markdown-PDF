@@ -133,6 +133,7 @@ def embed_images(root: Path, chapter: Chapter):
             mime = IMAGE_TYPES.get(path.suffix.lower()) if path else None
             if mime and path.is_file():
                 data = base64.b64encode(path.read_bytes()).decode("ascii")
+                token.attrSet("data-image-path", name)
                 token.attrSet("src", f"data:image/{mime};base64,{data}")
             else:
                 chapter.warnings.append(f"画像なし、または対象外  {name}")
@@ -228,7 +229,7 @@ def build_html(root: Path, chapters: list[Chapter]) -> str:
     return "".join(parts) + "</body></html>"
 
 
-def print_pdf(html: str) -> bytes:
+def print_pdf(html: str) -> tuple[bytes, list[list[str]]]:
     with sync_playwright() as pw:
         for channel in ("msedge", "chrome", None):
             try:
@@ -248,8 +249,19 @@ def print_pdf(html: str) -> bytes:
                     route.abort()
             page.route("**/*", respond)
             page.goto(address)
-            page.evaluate("document.fonts.ready")
-            return page.pdf(
+            # 読み込み完了後に一括で調べ、表示できない画像だけをテキストに置き換える。
+            broken = page.evaluate("""async () => {
+                const broken = [];
+                for (const img of document.querySelectorAll("img[data-image-path]")) {
+                    if (img.naturalWidth > 0) continue;
+                    const path = img.dataset.imagePath;
+                    broken.push([img.closest("article").id, path]);
+                    img.replaceWith("［画像：" + (img.alt || path) + "］");
+                }
+                await document.fonts.ready;
+                return broken;
+            }""")
+            pdf = page.pdf(
                 format="A4", print_background=True, outline=True, tagged=True,
                 margin={"top": "18mm", "right": "18mm", "bottom": "20mm", "left": "18mm"},
                 display_header_footer=True, header_template="<span></span>",
@@ -257,6 +269,7 @@ def print_pdf(html: str) -> bytes:
                                 'color:#536478"><span class="pageNumber"></span> / '
                                 '<span class="totalPages"></span></div>',
             )
+            return pdf, broken
         finally:
             browser.close()
 
@@ -266,7 +279,11 @@ def convert(folder: Path, output: Path, flat=False, start=None):
     if output.suffix.lower() != ".pdf":
         raise ValueError("出力先には .pdf ファイルを指定してください。")
     chapters = collect(root, flat, start)
-    pdf = print_pdf(build_html(root, chapters))
+    pdf, broken = print_pdf(build_html(root, chapters))
+    if broken:
+        by_anchor = {c.anchor: c for c in chapters}
+        for anchor, name in broken:
+            by_anchor[anchor].warnings.append(f"画像を読み込めませんでした  {name}")
     output.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=output.parent, delete=False, suffix=".tmp") as tmp:
         temp_path = Path(tmp.name)

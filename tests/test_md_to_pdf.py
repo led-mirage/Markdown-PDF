@@ -164,7 +164,7 @@ class MarkdownPdfTests(unittest.TestCase):
 
         with (
             patch("os.scandir", side_effect=deny_subfolder),
-            patch("src.md_to_pdf.print_pdf", return_value=b"%PDF-incomplete") as render,
+            patch("src.md_to_pdf.print_pdf", return_value=(b"%PDF-incomplete", [])) as render,
         ):
             for first in (None, start):
                 with self.subTest(start=first):
@@ -206,6 +206,26 @@ class MarkdownPdfTests(unittest.TestCase):
         self.assertIn("data:image/svg+xml;base64,", html)
         self.assertNotIn("example.org", html)
         self.assertEqual(len(chapters[0].warnings), 1)
+
+    def test_broken_images_warn_and_show_fallback_in_pdf(self):
+        self.write("a.md", "![正常](ok.svg)")
+        self.write("ok.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
+        self.write("sub/b.md", "![地図](壊れた%20図.png)\n\n![](empty.jpg)\n\nここまで")
+        self.write("sub/壊れた 図.png", "not a PNG")
+        (self.root / "sub/empty.jpg").write_bytes(b"")
+        output = self.root / "結果.pdf"
+        count, warnings = convert(self.root, output)
+        self.assertEqual(count, 2)
+        self.assertEqual(warnings, [
+            f"{Path('sub/b.md')}  画像を読み込めませんでした  壊れた 図.png",
+            f"{Path('sub/b.md')}  画像を読み込めませんでした  empty.jpg",
+        ])
+        pdf = PdfReader(output)
+        self.assertNotIn("［画像：", pdf.pages[1].extract_text())
+        text = pdf.pages[2].extract_text()
+        self.assertIn("［画像：地図］", text)
+        self.assertIn("［画像：empty.jpg］", text)
+        self.assertIn("ここまで", text)
 
     def test_exe_print_css(self):
         from unittest.mock import patch
