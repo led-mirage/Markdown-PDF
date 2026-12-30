@@ -1,3 +1,4 @@
+import base64
 import os
 import subprocess
 import sys
@@ -143,6 +144,15 @@ class GuiInputTests(unittest.TestCase):
             error.assert_called_once_with("変換エラー", "保存失敗")
             self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
 
+            modes["single"].invoke()
+            self.assertEqual(entry.get(), str(start))
+            browse.invoke()
+            self.assertEqual(pick_file.call_count, 2)
+            save.invoke()
+            self.assertEqual(pick_pdf.call_args.kwargs["initialdir"], root)
+            self.assertEqual(pick_pdf.call_args.kwargs["initialfile"], "目次.pdf")
+            pool.return_value.submit.assert_called_with(convert, start, root / "結果.pdf", False, None)
+
 
 @unittest.skipUnless(sys.platform == "win32", "Windows の DPI 設定")
 class WindowsDpiTests(unittest.TestCase):
@@ -284,6 +294,84 @@ class MarkdownPdfTests(unittest.TestCase):
         self.assertIn("data:image/svg+xml;base64,", html)
         self.assertNotIn("example.org", html)
         self.assertEqual(len(chapters[0].warnings), 1)
+
+    def test_img_tag_uses_local_images_only(self):
+        self.write("画像/a & b.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        self.write("doc.md", """<IMG src='画像/a &amp; b.svg' alt="A &amp; B" title="図" width=80 height="40"
+ style="display:none" onload="bad()" srcset="other.png" />
+
+<img src="https://example.org/remote.png">
+<img src="../outside.png">
+<strong>文字</strong>
+
+`<img src="sample.png">`
+
+```html
+<img src="example.png">
+```
+""")
+        chapters = collect(self.root)
+        body = build_html(self.root, chapters).split("<body>")[1]
+        self.assertEqual(body.count("<img "), 1)
+        self.assertIn("data:image/svg+xml;base64,", body)
+        for attr in ('alt="A &amp; B"', 'title="図"', 'width="80"', 'height="40"'):
+            self.assertIn(attr, body)
+        for attr in ("onload=", "style=", "srcset=", "example.org"):
+            self.assertNotIn(attr, body)
+        self.assertIn("&lt;strong&gt;文字&lt;/strong&gt;", body)
+        self.assertEqual(body.count("&lt;img "), 2)
+        self.assertEqual(len(chapters[0].warnings), 2)
+
+    def test_single_document_pdf(self):
+        from unittest.mock import patch
+
+        doc = self.write("one.markdown", """# Start
+
+[A](#end) [B](./one.markdown#end) [**Other**](two.md) [Skip](../other.MD#part)
+[Web](https://example.org/)
+
+![Markdown](photo.png) [<img src="icon.png" width="24" alt="HTML">](two.md)
+
+## End
+""")
+        (self.root / "two.md").write_bytes(b"\xff")
+        assets = Path(__file__).resolve().parents[1] / "src/assets"
+        (self.root / "icon.png").write_bytes((assets / "Markdown-PDF.png").read_bytes())
+        # Markdown画像とHTML画像が両方PDFに入ることを、別々のPNGで検証する。
+        (self.root / "photo.png").write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGM4I8ggeIaBAUIBABn0A3VIChFKAAAAAElFTkSuQmCC"))
+        output = self.root / "one.pdf"
+        with patch("src.md_to_pdf.collect", side_effect=AssertionError("フォルダを走査しました")):
+            self.assertEqual(convert(doc, output), (1, []))
+        pdf = PdfReader(output)
+        self.assertEqual(len(pdf.pages), 1)
+        page = pdf.pages[0]
+        text = page.extract_text()
+        self.assertNotIn("CONTENTS", text)
+        self.assertIn("Other", text)
+        self.assertIn("Skip", text)
+        links = [ref.get_object() for ref in page["/Annots"]]
+        self.assertEqual(sorted(str(a["/Dest"]) for a in links if "/Dest" in a),
+                         ["/doc0-h2", "/doc0-h2"])
+        self.assertEqual([a["/A"]["/URI"] for a in links if "/A" in a], ["https://example.org/"])
+        images = page["/Resources"]["/XObject"].values()
+        self.assertEqual(sum(obj.get_object()["/Subtype"] == "/Image" for obj in images), 2)
+
+    def test_single_file_cli_and_invalid_options(self):
+        from unittest.mock import patch
+        from src.md_to_pdf import main
+
+        doc = self.write("文 書.md", "# 文書")
+        with patch.object(sys, "argv", ["md_to_pdf.py", str(doc)]), patch(
+            "src.md_to_pdf.print_pdf", return_value=(b"pdf", [])
+        ), patch("builtins.print"):
+            main()
+        self.assertEqual(doc.with_suffix(".pdf").read_bytes(), b"pdf")
+        for args in ({"flat": True}, {"start": doc}):
+            with self.assertRaises(ValueError):
+                convert(doc, self.root / "out.pdf", **args)
+        with self.assertRaises(ValueError):
+            convert(self.write("note.txt", "text"), self.root / "out.pdf")
 
     def test_broken_images_warn_and_show_fallback_in_pdf(self):
         self.write("a.md", "![正常](ok.svg)")

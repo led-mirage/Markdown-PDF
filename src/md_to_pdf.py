@@ -12,11 +12,14 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
+from markdown_it.common.html_re import HTML_TAG_RE
+from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
@@ -26,6 +29,46 @@ MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]
 EXTENSIONS = {".md", ".markdown"}
 IMAGE_TYPES = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif",
                ".webp": "webp", ".bmp": "bmp", ".svg": "svg+xml"}
+
+
+class ImageTagParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.attrs = {}
+
+    def handle_starttag(self, tag, attrs):
+        self.attrs = {key: value for key, value in attrs if value is not None}
+
+
+def image_tag(state: StateInline, silent: bool) -> bool:
+    # 生HTMLは無効のまま、imgだけをMarkdown画像と同じトークンに変換する。
+    pos = state.pos
+    if (pos + 4 >= state.posMax or state.src[pos:pos + 4].lower() != "<img"
+            or not state.src[pos + 4].isspace()):
+        return False
+    match = HTML_TAG_RE.match(state.src, pos, state.posMax)
+    if not match:
+        return False
+    parser = ImageTagParser()
+    parser.feed(match.group())
+    attrs = parser.attrs
+    if not attrs.get("src"):
+        return False
+    if not silent:
+        token = state.push("image", "img", 0)
+        token.attrSet("src", attrs["src"])
+        token.content = attrs.get("alt", "")
+        token.children = [Token("text", "", 0, content=token.content)]
+        if "title" in attrs:
+            token.attrSet("title", attrs["title"])
+        for key in ("width", "height"):
+            if re.fullmatch(r"[0-9]+%?", attrs.get(key, "")):
+                token.attrSet(key, attrs[key])
+    state.pos = match.end()
+    return True
+
+
+MD.inline.ruler.before("html_inline", "image_tag", image_tag)
 
 
 def natural_key(path: Path):
@@ -90,9 +133,15 @@ def local_path(root: Path, source: Path, name: str) -> Path | None:
     return path if path.is_relative_to(root) else None
 
 
-def rewrite_links(root: Path, chapter: Chapter, lookup: Callable[[Path], Chapter | None]):
+def rewrite_links(root: Path, chapter: Chapter, lookup: Callable[[Path], Chapter | None],
+                  *, single=False):
     for block in chapter.tokens:
+        hidden_level = None
         for token in block.children or []:
+            if token.type == "link_close" and token.level == hidden_level:
+                token.hidden = True
+                hidden_level = None
+                continue
             if token.type != "link_open":
                 continue
             href = token.attrGet("href") or ""
@@ -116,6 +165,10 @@ def rewrite_links(root: Path, chapter: Chapter, lookup: Callable[[Path], Chapter
                         chapter.warnings.append(f"見出しがないため章の先頭へ移動  {unquote(href)}")
                         target = dest.anchor
                 token.attrSet("href", "#" + target)
+            elif single and name and not url.scheme and Path(name).suffix.lower() in EXTENSIONS | {""}:
+                # 別の文書へのリンクは、ラベル内の強調や画像を残してリンクだけ外す。
+                token.hidden = True
+                hidden_level = token.level
             else:
                 chapter.warnings.append(f"リンク先なし、または対象外  {unquote(href)}")
                 token.attrs.pop("href", None)
@@ -127,9 +180,14 @@ def embed_images(root: Path, chapter: Chapter):
         for token in block.children or []:
             if token.type != "image":
                 continue
-            url = urlsplit(token.attrGet("src") or "")
-            name = unquote(url.path)
-            path = None if url.scheme or url.netloc else local_path(root, chapter.path, name)
+            src = token.attrGet("src") or ""
+            try:
+                url = urlsplit(src)
+            except ValueError:
+                name, path = src, None
+            else:
+                name = unquote(url.path)
+                path = None if url.scheme or url.netloc else local_path(root, chapter.path, name)
             mime = IMAGE_TYPES.get(path.suffix.lower()) if path else None
             if mime and path.is_file():
                 data = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -205,25 +263,27 @@ def read_print_css() -> str:
     return (ASSETS / "print.css").read_text(encoding="utf-8-sig")
 
 
-def build_html(root: Path, chapters: list[Chapter]) -> str:
+def build_html(root: Path, chapters: list[Chapter], *, single=False) -> str:
     # CSSのコメントや文字列に含まれる終了タグでstyle要素を閉じないようにする。
     css = re.sub(r"</(?=style)", lambda _: r"<\/", read_print_css(), flags=re.IGNORECASE)
-    title = escape(root.name or "Markdown")
+    title = escape(chapters[0].title if single else root.name or "Markdown")
     parts = [f'<!doctype html><html lang="ja"><meta charset="utf-8"><title>{title}</title>',
-             f'<style>{css}</style><body><nav id="toc"><div class="label">CONTENTS</div>',
-             f'<h1>{title}</h1><ol>']
-    for i, c in enumerate(chapters, 1):
-        filename = escape(c.path.relative_to(root).as_posix())
-        parts.append(f'<li><a href="#{c.anchor}"><b>{i:02}</b>'
-                     f'<span>{escape(c.title)}</span><small>{filename}</small></a></li>')
-    parts.append("</ol></nav>")
+             f'<style>{css}</style><body>']
+    if not single:
+        parts.append(f'<nav id="toc"><div class="label">CONTENTS</div><h1>{title}</h1><ol>')
+        for i, c in enumerate(chapters, 1):
+            filename = escape(c.path.relative_to(root).as_posix())
+            parts.append(f'<li><a href="#{c.anchor}"><b>{i:02}</b>'
+                         f'<span>{escape(c.title)}</span><small>{filename}</small></a></li>')
+        parts.append("</ol></nav>")
     for i, c in enumerate(chapters, 1):
         embed_images(root, c)
-        filename = escape(c.path.relative_to(root).as_posix())
-        parts.append(f'<article id="{c.anchor}"><header><b>{i:02}</b> {filename}'
-                     '<a href="#toc">目次へ戻る</a></header>')
-        if not c.tokens or c.tokens[0].type != "heading_open":
-            parts.append(f"<h1>{escape(c.path.stem)}</h1>")
+        parts.append(f'<article id="{c.anchor}">')
+        if not single:
+            filename = escape(c.path.relative_to(root).as_posix())
+            parts.append(f'<header><b>{i:02}</b> {filename}<a href="#toc">目次へ戻る</a></header>')
+            if not c.tokens or c.tokens[0].type != "heading_open":
+                parts.append(f"<h1>{escape(c.path.stem)}</h1>")
         parts.append(MD.renderer.render(c.tokens, MD.options, {}))
         parts.append("</article>")
     return "".join(parts) + "</body></html>"
@@ -274,12 +334,32 @@ def print_pdf(html: str) -> tuple[bytes, list[list[str]]]:
             browser.close()
 
 
+def default_output(source: Path) -> Path:
+    if source.is_file():
+        return source.with_suffix(".pdf")
+    return source / f"{source.name}.pdf"
+
+
 def convert(folder: Path, output: Path, flat=False, start=None):
-    root = folder.resolve()
+    source = folder.resolve()
     if output.suffix.lower() != ".pdf":
         raise ValueError("出力先には .pdf ファイルを指定してください。")
-    chapters = collect(root, flat, start)
-    pdf, broken = print_pdf(build_html(root, chapters))
+    if not source.exists():
+        raise ValueError(f"入力ファイルまたはフォルダが見つかりません。\n{source}")
+    single = source.is_file()
+    if single:
+        if source.suffix.lower() not in EXTENSIONS:
+            raise ValueError("Markdownファイル（.md または .markdown）を指定してください。")
+        if flat or start is not None:
+            raise ValueError("ファイルを直接指定した場合は --flat と --start を使用できません。")
+        root = source.parent
+        chapter = read_chapter(source, 0)
+        rewrite_links(root, chapter, {source: chapter}.get, single=True)
+        chapters = [chapter]
+    else:
+        root = source
+        chapters = collect(root, flat, start)
+    pdf, broken = print_pdf(build_html(root, chapters, single=single))
     if broken:
         by_anchor = {c.anchor: c for c in chapters}
         for anchor, name in broken:
@@ -367,7 +447,8 @@ def gui():
     frame.columnconfigure(0, weight=1)
     frame.rowconfigure(5, weight=1)
     folder = tk.StringVar()
-    start_file = tk.StringVar()
+    markdown_file = tk.StringVar()
+    file_labels = {"links": "開始ファイル", "single": "変換するファイル"}
     mode = tk.StringVar(value="links")
     status = tk.StringVar()
     executor = ThreadPoolExecutor(max_workers=1)
@@ -378,22 +459,23 @@ def gui():
             control.state(state)
 
     def update_input():
-        links = mode.get() == "links"
-        source = start_file if links else folder
-        input_label.configure(text="開始ファイル（Markdown）" if links else "Markdown のあるフォルダ")
+        label = file_labels.get(mode.get())
+        source = markdown_file if label else folder
+        input_label.configure(text=f"{label}（Markdown）" if label else "Markdown のあるフォルダ")
         entry.configure(textvariable=source)
         if source.get():
             status.set("「PDF に保存」で保存先を選べます。")
-        elif links:
-            status.set("「参照…」で最初に読む Markdown ファイルを選んでください。")
+        elif label:
+            status.set(f"「参照…」で{label}を選んでください。")
         else:
             status.set("「参照…」でフォルダを選んでください。")
 
     def browse():
-        if mode.get() == "links":
-            source = start_file
+        label = file_labels.get(mode.get())
+        if label:
+            source = markdown_file
             selected = filedialog.askopenfilename(
-                title="開始ファイルを選択", filetypes=[("Markdown", "*.md *.markdown")])
+                title=f"{label}を選択", filetypes=[("Markdown", "*.md *.markdown")])
         else:
             source = folder
             selected = filedialog.askdirectory(title="Markdown のあるフォルダを選択")
@@ -416,25 +498,32 @@ def gui():
         log.insert("end", f"保存先　{output}\n\n" + "\n".join(warnings))
 
     def save():
+        selection = mode.get()
+        label = file_labels.get(selection)
         start = None
-        if mode.get() == "links":
-            start = Path(start_file.get().strip().strip('"')).resolve()
-            if start.suffix.lower() not in EXTENSIONS or not start.is_file():
-                messagebox.showerror("開始ファイルの確認", "開始ファイル（.md または .markdown）を選択してください。")
+        if label:
+            path = Path(markdown_file.get().strip().strip('"')).resolve()
+            if path.suffix.lower() not in EXTENSIONS or not path.is_file():
+                messagebox.showerror(f"{label}の確認", f"{label}（.md または .markdown）を選択してください。")
                 return
-            root = start.parent
+            root = path.parent
+            source = path
+            if selection == "links":
+                start = path
+                source = root
         else:
-            path = folder.get().strip().strip('"')
-            root = Path(path)
-            if not path or not root.is_dir():
+            folder_name = folder.get().strip().strip('"')
+            root = Path(folder_name)
+            if not folder_name or not root.is_dir():
                 messagebox.showerror("フォルダの確認", "入力フォルダを選択してください。")
                 return
+            source = root
         output = filedialog.asksaveasfilename(title="PDF の保存先", initialdir=root,
-                                              initialfile=f"{root.name}.pdf", defaultextension=".pdf",
+                                              initialfile=default_output(source).name, defaultextension=".pdf",
                                               filetypes=[("PDF", "*.pdf")])
         if not output:
             return
-        task = executor.submit(convert, root, Path(output), mode.get() == "flat", start)
+        task = executor.submit(convert, source, Path(output), selection == "flat", start)
         set_converting(True)
         log.delete("1.0", "end")
         status.set("変換しています…")
@@ -444,7 +533,8 @@ def gui():
     options.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
     for key, label in [("all", "サブフォルダも含めてすべて（パス順）"),
                        ("flat", "フォルダ直下のみ（ファイル名順）"),
-                       ("links", "開始ファイルからリンクをたどる（リンクの登場順）")]:
+                       ("links", "開始ファイルからリンクをたどる（リンクの登場順）"),
+                       ("single", "指定ファイルのみ")]:
         ttk.Radiobutton(options, text=label, variable=mode, value=key,
                         command=update_input).pack(anchor="w", pady=2)
     input_label = ttk.Label(frame)
@@ -465,21 +555,22 @@ def gui():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", nargs="?", type=Path, help="入力フォルダ（省略すると画面を開く）")
+    parser.add_argument("source", nargs="?", type=Path,
+                        help="入力フォルダまたは単独で変換するMarkdownファイル（省略すると画面を開く）")
     parser.add_argument("-o", "--output", type=Path, help="保存先のPDF")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--flat", action="store_true", help="サブフォルダを除外")
     group.add_argument("--start", type=Path, help="入力フォルダ内の開始ファイルからリンクをたどる")
     args = parser.parse_args()
-    if not args.folder:
+    if not args.source:
         if args.output or args.flat or args.start:
-            parser.error("入力フォルダを指定してください。")
+            parser.error("入力フォルダまたはMarkdownファイルを指定してください。")
         gui()
         return
-    root = args.folder.resolve()
-    output = args.output or root / f"{root.name}.pdf"
+    source = args.source.resolve()
+    output = args.output or default_output(source)
     try:
-        count, warnings = convert(root, output, args.flat, args.start)
+        count, warnings = convert(source, output, args.flat, args.start)
     except (OSError, ValueError, RuntimeError, BrowserError) as exc:
         sys.exit(f"変換エラー　{exc}")
     for warning in warnings:
