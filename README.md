@@ -168,6 +168,18 @@ Windows版のビルドにはPython 3.14.11（Windows x64、Tkinterを含む）�
 
 [`print.css`](src/assets/print.css)と[アプリアイコン](src/assets/Markdown-PDF.ico)はEXEに組み込まれます。変更をEXEに反映するには再ビルドしてください。ファイルのプロパティに表示するバージョンと著作権は[`build-config/version_info.txt`](build-config/version_info.txt)で指定します。
 
+## 配布用ZIPの作成
+
+EXEのビルド後に、プロジェクトのルートフォルダで次のコマンドを実行します。
+
+```powershell
+.\scripts\package.bat
+```
+
+[`scripts/package.bat`](scripts/package.bat) はビルド済みの `dist\MarkdownPDF.exe` から製品バージョンを読み取り、`dist\Markdown-PDF-v1.0.0-win64.zip` のような名前で保存します。同名のZIPは作成に成功した時点で置き換えます。EXEの再ビルドは行いません。
+
+ZIPにはEXE、配布用の [`Readme.txt`](Readme.txt)、`LICENSE`、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) とそこから参照するライセンス原文、サンプルのMarkdownファイル2件と `変換例.pdf` が入ります。
+
 ## ライセンス
 
 Markdown-PDFは[MIT License](LICENSE)で公開されています。
