@@ -47,6 +47,11 @@ UTF-8で保存した .md または .markdown ファイルを用意してくだ�
 アプリを終了し、展開したフォルダを削除します。その中に自分の文書や作成した
 PDFを保存した場合は、先に別の場所へ移してください。
 
+■ プロジェクト情報
+
+使い方とソースコードはGitHubで確認できます。
+https://github.com/led-mirage/Markdown-PDF
+
 ■ 作者とライセンス
 
 Copyright (c) 2026 led-mirage

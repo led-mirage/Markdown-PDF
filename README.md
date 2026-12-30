@@ -3,8 +3,9 @@
 Markdown-PDFは、複数のMarkdownファイルを目次付きのPDFにまとめるWindowsアプリケーションです。  
 Tkinter製のGUIとCLIの両方を利用できます。ファイル間のリンクや見出しへのリンクは、変換後もPDF内でたどれます。
 
-[**Download v1.0.0 for Windows (x64)**](dist/MarkdownPDF.exe)  
-Windows版は単体で起動できるGUI用のEXEです。PDFの出力にはMicrosoft EdgeまたはGoogle Chromeが必要です。
+[**Windows版 v1.0.0 をダウンロード（x64・ZIP）**](https://github.com/led-mirage/Markdown-PDF/releases/download/v1.0.0/Markdown-PDF-v1.0.0-win64.zip)
+
+ZIPを展開し、`Markdown-PDF`フォルダ内の`MarkdownPDF.exe`をダブルクリックして起動します。PDFの出力にはMicrosoft EdgeまたはGoogle Chromeが必要です。
 
 ![Markdown-PDF GUI](docs/images/markdown-pdf-gui.png)
 
