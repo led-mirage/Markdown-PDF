@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -119,6 +120,20 @@ class MarkdownPdfTests(unittest.TestCase):
         self.write(".venv/skip.md", "Skip")
         self.assertEqual([c.title for c in collect(self.root)], ["2", "10", "a"])
         self.assertEqual([c.title for c in collect(self.root, flat=True)], ["2", "10"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows のバッチファイル")
+    def test_batch_relative_paths_from_another_folder(self):
+        project = Path(__file__).resolve().parents[1]
+        if not (project / ".venv/Scripts/python.exe").is_file():
+            self.skipTest("プロジェクトの仮想環境が必要です")
+        self.write("入力 文書/案内.md", "# 案内")
+        result = subprocess.run(
+            [str(project / "Markdown-PDF.bat"), "入力 文書", "--start", "案内.md",
+             "-o", "出力/結果 1.pdf"],
+            cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=90,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(PdfReader(self.root / "出力/結果 1.pdf").pages), 2)
 
     def test_natural_order_with_unicode_digits(self):
         names = ["1²2.md", "２.md", "１０.md", "2026①01.md"]
