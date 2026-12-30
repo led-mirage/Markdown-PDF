@@ -8,7 +8,10 @@ from tempfile import TemporaryDirectory
 
 from pypdf import PdfReader
 
-from src.md_to_pdf import build_html, collect, convert, enable_windows_dpi, gui, track_window_dpi
+from src.md_to_pdf import (
+    build_html, collect, convert, enable_windows_dpi, gui, last_mode_file,
+    load_last_mode, save_last_mode, track_window_dpi,
+)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows のビルド")
@@ -62,6 +65,32 @@ class BuildTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "Windows の操作画面")
 class GuiInputTests(unittest.TestCase):
+    def test_restore_last_mode(self):
+        from unittest.mock import patch
+        import tkinter as tk
+
+        enable_windows_dpi()
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=tmp):
+            self.assertEqual(load_last_mode(), "links")
+            for mode in ("all", "flat", "links", "single"):
+                with self.subTest(mode=mode):
+                    save_last_mode(mode)
+                    window = tk.Tk()
+                    window.withdraw()
+                    try:
+                        with patch.object(tk, "Tk", return_value=window), patch.object(window, "mainloop"):
+                            gui()
+                        frame = window.winfo_children()[0]
+                        buttons = frame.grid_slaves(row=0)[0].winfo_children()
+                        selected = [w.cget("value") for w in buttons if w.instate(["selected"])]
+                        self.assertEqual(selected, [mode])
+                        self.assertEqual(frame.grid_slaves(row=2, column=0)[0].get(), "")
+                    finally:
+                        window.destroy()
+            for invalid in (b"", b"unknown", b"\xff"):
+                last_mode_file().write_bytes(invalid)
+                self.assertEqual(load_last_mode(), "links")
+
     def test_browse_and_save(self):
         from concurrent.futures import Future
         from unittest.mock import patch
@@ -74,6 +103,7 @@ class GuiInputTests(unittest.TestCase):
         self.addCleanup(window.destroy)
         with (
             TemporaryDirectory() as tmp,
+            patch.dict(os.environ, LOCALAPPDATA=tmp),
             patch.object(tk, "Tk", return_value=window),
             patch.object(window, "mainloop"),
             patch.object(window, "after") as after,
@@ -108,6 +138,7 @@ class GuiInputTests(unittest.TestCase):
                 self.assertEqual(entry.get(), str(root))
                 save.invoke()
             self.assertEqual(pick_folder.call_count, 2)
+            self.assertFalse(last_mode_file().exists())
             modes["links"].invoke()
             self.assertEqual(entry.get(), str(start))
             pick_pdf.return_value = str(root / "結果.pdf")
@@ -132,9 +163,11 @@ class GuiInputTests(unittest.TestCase):
 
             task.set_result((1, []))
             finish(*args)
+            self.assertEqual(last_mode_file().read_text(encoding="utf-8"), "links")
             self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
 
             error.reset_mock()
+            modes["flat"].invoke()
             task = pool.return_value.submit.return_value = Future()
             save.invoke()
             self.assertTrue(all(w.instate(["disabled"]) for w in controls))
@@ -142,16 +175,34 @@ class GuiInputTests(unittest.TestCase):
             _, finish, *args = after.call_args.args
             finish(*args)
             error.assert_called_once_with("変換エラー", "保存失敗")
+            self.assertEqual(load_last_mode(), "links")
             self.assertTrue(all(w.instate(["!disabled"]) for w in controls))
 
             modes["single"].invoke()
             self.assertEqual(entry.get(), str(start))
             browse.invoke()
             self.assertEqual(pick_file.call_count, 2)
+            task = pool.return_value.submit.return_value = Future()
             save.invoke()
             self.assertEqual(pick_pdf.call_args.kwargs["initialdir"], root)
             self.assertEqual(pick_pdf.call_args.kwargs["initialfile"], "目次.pdf")
             pool.return_value.submit.assert_called_with(convert, start, root / "結果.pdf", False, None)
+            task.set_result((1, ["画像なし"]))
+            _, finish, *args = after.call_args.args
+            finish(*args)
+            self.assertEqual(last_mode_file().read_text(encoding="utf-8"), "single")
+
+            error.reset_mock()
+            modes["flat"].invoke()
+            task = pool.return_value.submit.return_value = Future()
+            save.invoke()
+            task.set_result((1, []))
+            _, finish, *args = after.call_args.args
+            with patch("src.md_to_pdf.save_last_mode", side_effect=PermissionError):
+                finish(*args)
+            error.assert_not_called()
+            self.assertEqual(load_last_mode(), "single")
+            self.assertIn("警告 1 件", frame.grid_slaves(row=4)[0].cget("text"))
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows の DPI 設定")

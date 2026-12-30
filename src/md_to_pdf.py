@@ -29,6 +29,12 @@ MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]
 EXTENSIONS = {".md", ".markdown"}
 IMAGE_TYPES = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif",
                ".webp": "webp", ".bmp": "bmp", ".svg": "svg+xml"}
+MODE_LABELS = {
+    "all": "サブフォルダも含めてすべて（パス順）",
+    "flat": "フォルダ直下のみ（ファイル名順）",
+    "links": "開始ファイルからリンクをたどる（リンクの登場順）",
+    "single": "指定ファイルのみ",
+}
 
 
 class ImageTagParser(HTMLParser):
@@ -429,6 +435,25 @@ def track_window_dpi(window):
     window.bind("<Configure>", update, add="+")
 
 
+def last_mode_file() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or Path.home() / ".config"
+    return Path(base) / "Markdown-PDF" / "last-mode.txt"
+
+
+def load_last_mode() -> str:
+    try:
+        saved = last_mode_file().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return "links"
+    return saved if saved in MODE_LABELS else "links"
+
+
+def save_last_mode(selection: str):
+    path = last_mode_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(selection, encoding="utf-8")
+
+
 def gui():
     enable_windows_dpi()
     import tkinter as tk
@@ -449,7 +474,7 @@ def gui():
     folder = tk.StringVar()
     markdown_file = tk.StringVar()
     file_labels = {"links": "開始ファイル", "single": "変換するファイル"}
-    mode = tk.StringVar(value="links")
+    mode = tk.StringVar(value=load_last_mode())
     status = tk.StringVar()
     executor = ThreadPoolExecutor(max_workers=1)
 
@@ -483,9 +508,9 @@ def gui():
             source.set(selected)
             update_input()
 
-    def finish(task, output):
+    def finish(task, output, selection):
         if not task.done():
-            window.after(100, finish, task, output)
+            window.after(100, finish, task, output, selection)
             return
         set_converting(False)
         try:
@@ -494,6 +519,10 @@ def gui():
             status.set("PDF を保存できませんでした。")
             messagebox.showerror("変換エラー", str(exc))
             return
+        try:
+            save_last_mode(selection)
+        except OSError:
+            warnings.append("次回起動時の収録方法を保存できませんでした。")
         status.set(f"{count} ファイルをまとめました。　警告 {len(warnings)} 件")
         log.insert("end", f"保存先　{output}\n\n" + "\n".join(warnings))
 
@@ -527,14 +556,11 @@ def gui():
         set_converting(True)
         log.delete("1.0", "end")
         status.set("変換しています…")
-        window.after(100, finish, task, output)
+        window.after(100, finish, task, output, selection)
 
     options = ttk.LabelFrame(frame, text="収録するファイル", padding=10)
     options.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
-    for key, label in [("all", "サブフォルダも含めてすべて（パス順）"),
-                       ("flat", "フォルダ直下のみ（ファイル名順）"),
-                       ("links", "開始ファイルからリンクをたどる（リンクの登場順）"),
-                       ("single", "指定ファイルのみ")]:
+    for key, label in MODE_LABELS.items():
         ttk.Radiobutton(options, text=label, variable=mode, value=key,
                         command=update_input).pack(anchor="w", pady=2)
     input_label = ttk.Label(frame)
