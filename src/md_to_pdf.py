@@ -143,8 +143,15 @@ def embed_images(root: Path, chapter: Chapter):
 def collect(root: Path, flat=False, start: Path | None = None) -> list[Chapter]:
     if not root.is_dir():
         raise ValueError(f"フォルダが見つかりません。\n{root}")
+
+    def stop_on_read_error(exc: OSError):
+        # os.walk の既定動作では、読めないフォルダが通知なく収録から抜ける。
+        folder = exc.filename or root
+        reason = exc.strerror or str(exc)
+        raise OSError(f"フォルダを読み取れないため、変換を中止しました。\n{folder}\n{reason}") from exc
+
     paths = []
-    for folder, dirs, files in os.walk(root):
+    for folder, dirs, files in os.walk(root, onerror=stop_on_read_error):
         dirs[:] = [] if flat else [d for d in dirs if not d.startswith(".")
                                    and d != "node_modules" and not (Path(folder) / d).is_symlink()
                                    and not os.path.isjunction(Path(folder) / d)]

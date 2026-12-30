@@ -1,3 +1,4 @@
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -118,6 +119,34 @@ class MarkdownPdfTests(unittest.TestCase):
         self.write(".venv/skip.md", "Skip")
         self.assertEqual([c.title for c in collect(self.root)], ["2", "10", "a"])
         self.assertEqual([c.title for c in collect(self.root, flat=True)], ["2", "10"])
+
+    def test_folder_read_error_preserves_output(self):
+        from unittest.mock import patch
+
+        start = self.write("index.md", "[本文](sub/body.md)")
+        blocked = self.write("sub/body.md", "# 本文").parent
+        output = self.root / "result.pdf"
+        original = b"%PDF-original"
+        output.write_bytes(original)
+        scandir = os.scandir
+
+        def deny_subfolder(path):
+            if Path(path) == blocked:
+                raise PermissionError(13, "Access denied", str(blocked))
+            return scandir(path)
+
+        with (
+            patch("os.scandir", side_effect=deny_subfolder),
+            patch("src.md_to_pdf.print_pdf", return_value=b"%PDF-incomplete") as render,
+        ):
+            for first in (None, start):
+                with self.subTest(start=first):
+                    with self.assertRaises(OSError) as error:
+                        convert(self.root, output, start=first)
+                    self.assertIn(str(blocked), str(error.exception))
+                    self.assertEqual(output.read_bytes(), original)
+            render.assert_not_called()
+            self.assertEqual([c.path for c in collect(self.root, flat=True)], [start])
 
     def test_links_and_cycles(self):
         start = self.write("index.md", "[B](b.md) [A](a.md) [B](b.md)")
